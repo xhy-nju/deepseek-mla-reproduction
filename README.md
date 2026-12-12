@@ -1,5 +1,7 @@
 # DeepSeek-V2 多头潜在注意力复现
 
+**项目进展**　课程项目已扩展至 DeepSeek-V3.2 的稀疏注意力（DSA）。下文记录已完成的 MLA 基线。索引器训练、稀疏解码与对照实验的实施步骤见 [DSA 设计与实验规划](docs/DSA-Design.md)。
+
 自回归模型每生成一个 token，都需要访问本层此前位置的键和值。上下文越长，KV 缓存占用越大。DeepSeek-V2 提出的多头潜在注意力（Multi-head Latent Attention，MLA）让各个头共享一个低维表示，使解码时可以直接读取压缩后的历史。本项目用 PyTorch 实现单层因果 MLA，在相同权重和输入下比较两种缓存方式，测量逐位置输出误差、缓存字节数和单步解码延迟。[DeepSeek-V2 论文，第 2.1 节及图 3](https://arxiv.org/html/2405.04434v5#S2.SS1)
 
 ## 复现方法
