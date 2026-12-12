@@ -11,13 +11,15 @@ class MLACache:
     """Preallocated history for one layer and one batch, indexed in time order."""
 
     def __init__(self, config: "MLAConfig", mode: str, batch_size: int, capacity: int,
-                 dtype: torch.dtype, device: torch.device | str):
+                 dtype: torch.dtype, device: torch.device | str, *, index_dim: int | None = None):
         if any(type(n) is not int or n <= 0 for n in (batch_size, capacity)):
             raise ValueError("batch_size and capacity must be positive integers")
         if not dtype.is_floating_point:
             raise ValueError("Cache storage requires a floating-point dtype")
-        if mode not in ("explicit", "latent"):
-            raise ValueError("Expected explicit or latent cache mode")
+        if mode not in ("explicit", "latent", "dsa"):
+            raise ValueError("Unknown cache mode")
+        if mode == "dsa" and (type(index_dim) is not int or index_dim <= 0):
+            raise ValueError("DSA cache requires a positive index key dimension")
         self.config = config
         self.mode = mode
         self.batch_size = batch_size
@@ -28,6 +30,8 @@ class MLACache:
             shapes.update(keys=(config.heads, config.key_dim), values=(config.heads, config.value_dim))
         else:
             shapes["latent"] = (config.kv_rank,)
+        if mode == "dsa":
+            shapes["index"] = (index_dim,)
         self.buffers = {
             name: torch.empty(batch_size, capacity, *shape, dtype=dtype, device=device)
             for name, shape in shapes.items()

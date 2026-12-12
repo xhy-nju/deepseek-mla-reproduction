@@ -1,7 +1,7 @@
 [project]
 name = "deepseek-mla-reproduction"
 version = "0.1.0"
-description = "Single-layer PyTorch reproduction of DeepSeek-V2 multi-head latent attention"
+description = "Single-layer PyTorch reproduction of DeepSeek Sparse Attention and its MLA backbone"
 requires-python = "==3.13.5"
 dependencies = [
     "matplotlib==3.10.8",
@@ -20,6 +20,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

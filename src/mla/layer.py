@@ -29,15 +29,25 @@ class MLAConfig:
             raise ValueError("eps must be finite and positive")
 
 
-def _rotate(x: Tensor, angles: Tensor) -> Tensor:
-    """Rotate adjacent coordinates. Angles are indexed by absolute position."""
-    pairs = x.unflatten(-1, (-1, 2))
-    even, odd = pairs.unbind(-1)
+def _rope_angles(x: Tensor, start: int, width: int) -> Tensor:
+    dtype = torch.float64 if x.dtype == torch.float64 else torch.float32
+    positions = torch.arange(start, start + x.size(1), device=x.device, dtype=dtype)
+    indices = torch.arange(0, width, 2, device=x.device, dtype=dtype)
+    return torch.outer(positions, 10000.0 ** (-indices / width))
+
+
+def _rotate(x: Tensor, angles: Tensor, *, interleaved: bool = True) -> Tensor:
+    """Apply RoPE to adjacent coordinates (MLA) or to pairs from two halves (DSA indexer)."""
+    if interleaved:
+        real, imag = x.unflatten(-1, (-1, 2)).unbind(-1)
+    else:
+        real, imag = x.chunk(2, dim=-1)
     # The position key is shared; the query has an additional head dimension.
     if x.ndim == 4:
         angles = angles.unsqueeze(1)
     cos, sin = angles.cos().to(x.dtype), angles.sin().to(x.dtype)
-    return torch.stack((even * cos - odd * sin, even * sin + odd * cos), -1).flatten(-2)
+    rotated = (real * cos - imag * sin, real * sin + imag * cos)
+    return torch.stack(rotated, -1).flatten(-2) if interleaved else torch.cat(rotated, -1)
 
 
 def _shared_key_scores(q: Tensor, k: Tensor) -> Tensor:
@@ -66,17 +76,18 @@ class MLA(nn.Module):
         if x.dtype != self.q_down.weight.dtype or x.device != self.q_down.weight.device:
             raise ValueError("Input dtype and device must match the layer weights")
 
-    def _project(self, x: Tensor, start: int):
+    def _project_with_latent(self, x: Tensor, start: int):
         c = self.config
-        q = self.q_up(self.q_norm(self.q_down(x))).unflatten(-1, (c.heads, -1))
+        z = self.q_norm(self.q_down(x))
+        q = self.q_up(z).unflatten(-1, (c.heads, -1))
         q_content, q_pos = q.split((c.key_dim, c.rope_dim), dim=-1)
         latent, k_pos = self.kv_down(x).split((c.kv_rank, c.rope_dim), dim=-1)
 
-        dtype = torch.float64 if x.dtype == torch.float64 else torch.float32
-        positions = torch.arange(start, start + x.size(1), device=x.device, dtype=dtype)
-        indices = torch.arange(0, c.rope_dim, 2, device=x.device, dtype=dtype)
-        angles = torch.outer(positions, 10000.0 ** (-indices / c.rope_dim))
-        return q_content, _rotate(q_pos, angles), self.kv_norm(latent), _rotate(k_pos, angles)
+        angles = _rope_angles(x, start, c.rope_dim)
+        return q_content, _rotate(q_pos, angles), self.kv_norm(latent), _rotate(k_pos, angles), z
+
+    def _project(self, x: Tensor, start: int):
+        return self._project_with_latent(x, start)[:4]
 
     def _expand_kv(self, latent: Tensor):
         c = self.config
@@ -137,6 +148,8 @@ class MLA(nn.Module):
     def forward_chunk(self, x: Tensor, cache: MLACache) -> Tensor:
         """Append a chunk and attend causally over the prefix and the new tokens."""
         self._validate_input(x)
+        if cache.mode not in ("explicit", "latent"):
+            raise ValueError("MLA requires an explicit or latent cache")
         cache.validate_append(x, self.config)
         start, end = cache.length, cache.length + x.size(1)
         q_content, q_pos, latent, new_pos = self._project(x, start)
