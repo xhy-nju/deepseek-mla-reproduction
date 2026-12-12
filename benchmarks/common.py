@@ -80,7 +80,7 @@ def metadata(device, seed, config: MLAConfig):
         "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else "",
         "os": platform.platform(),
         "python": platform.python_version(),
-        "torch": torch.__version__,
+        "torch": str(torch.__version__),
         "dtype": "float32",
         "threads": torch.get_num_threads(),
         "interop_threads": torch.get_num_interop_threads(),
