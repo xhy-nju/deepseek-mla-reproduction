@@ -37,15 +37,20 @@ def curve(ax, rows, xfield, value, label, color, marker="o", linestyle="-"):
                 markersize=4, linewidth=1.7, elinewidth=1, capsize=2, label=label)
 
 
-def save(fig, path, title, note, *, legend=None):
+def model_note(row):
+    precision = row["dtype"].replace("float", "fp").upper()
+    threads = "1 intra-op thread" if row["threads"] == "1" else f"{row['threads']} intra-op threads"
+    return (f"{row['device'].upper()}, {precision}  ·  {threads}  ·  Hidden size {row['dim']}"
+            f"  ·  {row['heads']} MLA heads  ·  {row['index_heads']} index heads × {row['index_dim']} dimensions")
+
+
+def save(fig, path, title, note, *, config, legend):
     fig.suptitle(title, y=.98, fontsize=15, fontweight="semibold")
-    fig.text(.5, .90, note, ha="center", va="center", fontsize=9)
-    bottom = .03
-    if legend is not None:
-        handles, labels = legend
-        fig.legend(handles, labels, loc="lower center", ncols=len(labels), frameon=False)
-        bottom = .12
-    fig.tight_layout(rect=(0, bottom, 1, .96), w_pad=1.6)
+    fig.text(.5, .875, f"{model_note(config)}\n{note}", ha="center", va="center",
+             fontsize=9, linespacing=1.45)
+    handles, labels = legend
+    fig.legend(handles, labels, loc="lower center", ncols=len(labels), frameon=False)
+    fig.tight_layout(rect=(0, .12, 1, .91), w_pad=1.6)
     fig.savefig(path, dpi=165)
     plt.close(fig)
 
@@ -60,22 +65,27 @@ def training_figure(root):
     groups = defaultdict(list)
     for row in rows:
         groups[row["stage"]].append(row)
-    fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.3))
-    for field, label, color in (("accuracy", "Answer accuracy", TEAL), ("hit", "Teacher Hit@8", PURPLE)):
+    fig, axes = plt.subplots(1, 3, figsize=(12.4, 5.0))
+    for field, label, color in (("accuracy", "Answer accuracy", BLUE), ("hit", "Teacher Hit@8", PURPLE)):
         curve(axes[0], groups["teacher"], "step", lambda r: 100 * float(r[field]), label, color)
     curve(axes[1], groups["initial"] + groups["warm"], "step", lambda r: float(r["full_kl"]),
-          "Trained index", TEAL)
-    for stage, label, color in (("backbone", "Reader only", GRAY), ("joint", "Reader + index", TEAL)):
+          "Index warm-up KL", TEAL)
+    for stage, label, color in (("backbone", "Adapt reader only", GRAY),
+                                ("joint", "Adapt reader + index", ORANGE)):
         curve(axes[2], groups[stage], "step", lambda r: float(r["subset_kl"]), label, color)
     for ax, title, ylabel in zip(axes, ("Dense teacher", "Index warm-up", "Sparse adaptation"),
                                  ("Validation rate (%)", "Full-history KL (nats)", "Selected-set KL (nats)")):
         ax.set(title=title, xlabel="Training step", ylabel=ylabel)
     axes[0].set_ylim(-3, 105)
-    axes[0].legend(frameon=False)
-    axes[2].legend(frameon=False)
+    handles, labels = [], []
+    for ax in axes:
+        lines, names = ax.get_legend_handles_labels()
+        handles.extend(lines)
+        labels.extend(names)
     note = (f"64 records per query  ·  k = 8  ·  {int(rows[0]['samples']):,} validation examples"
             f"  ·  {seed_note(rows)}")
-    save(fig, root / "training.png", "Learning to retrieve a record", note)
+    save(fig, root / "training.png", "Learning to retrieve a record", note, config=rows[0],
+         legend=(handles, labels))
 
 
 def quality_figure(root):
@@ -83,7 +93,7 @@ def quality_figure(root):
     groups = defaultdict(list)
     for row in rows:
         groups[row["strategy"]].append(row)
-    fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.7))
+    fig, axes = plt.subplots(1, 3, figsize=(12.4, 5.0))
     for ax, field, title in zip(axes, ("hits", "mass_sum", "correct"),
                                 ("Evidence hit rate", "Teacher attention retained", "Answer accuracy")):
         for strategy, style in STRATEGIES.items():
@@ -96,14 +106,14 @@ def quality_figure(root):
     axes[-1].axhline(dense, color="black", linestyle=":", lw=1.2, label="Dense accuracy")
     note = (f"Frozen teacher  ·  64 records + 1 query  ·  {int(rows[0]['n']):,} test examples"
             f"  ·  {seed_note(rows)}")
-    save(fig, root / "quality.png", "Retrieval quality across candidate budgets", note,
+    save(fig, root / "quality.png", "Retrieval quality across candidate budgets", note, config=rows[0],
          legend=axes[-1].get_legend_handles_labels())
 
 
 def profile_figure(root):
     rows = [r for r in read_rows(root / "profile.csv")
             if r["setup"] == "synthetic" and int(r["batch"]) == 1 and int(r["k"]) == 32]
-    fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.7))
+    fig, axes = plt.subplots(1, 3, figsize=(12.4, 5.0))
     for path, label, color, marker in (("latent", "Dense MLA", GRAY, "s"), ("dsa", "DSA", TEAL, "o")):
         for ax, phase in zip(axes[:2], ("prefill", "decode")):
             points = sorted((r for r in rows if r["path"] == path and r["phase"] == phase),
@@ -123,9 +133,9 @@ def profile_figure(root):
     for ax in axes[:2]:
         ax.set(yscale="log", ylabel="Latency (ms)")
     axes[2].set(ylabel="Occupied storage (MiB)", ylim=(0, None))
-    note = ("Synthetic inputs  ·  B = 1, k = 32  ·  single-thread CPU, FP32"
+    note = (f"Synthetic inputs  ·  B = 1, k = 32  ·  {rows[0]['repeats']} timed runs per point"
             "  ·  latency points show the median and upper bars show P90")
-    save(fig, root / "profile.png", "Context length, latency and cache size", note,
+    save(fig, root / "profile.png", "Context length, latency and cache size", note, config=rows[0],
          legend=axes[2].get_legend_handles_labels())
 
 
