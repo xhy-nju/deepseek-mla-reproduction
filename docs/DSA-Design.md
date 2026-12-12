@@ -1,6 +1,8 @@
 # DeepSeek Sparse Attention 复现设计与实验规划
 
-**《大模型技术基础》课程项目 · 2026 年 12 月 12 日 · 设计稿 v1.0**
+**《大模型技术基础》课程项目 · 2026 年 12 月 12 日 · 实验协议 v1.0**
+
+本文件保留实验前确定的设计、时间安排与验收标准。实现已完成，实际执行结果见 [项目报告](../README.md)及[实验记录](../results/dsa/)。第 6 节的日期是原计划排期。
 
 在主注意力权重和候选预算相同的条件下，经过训练的索引器能否找回远距离证据，使稀疏模型保留稠密模型的答题能力？随着上下文增长，主注意力节省的计算能否抵消索引、选择和取数的开销？
 
@@ -232,7 +234,7 @@ uv run pytest -q
 uv run python -m benchmarks.verify --device cpu --output-dir demo-results
 ```
 
-下列为 **DSA 实现阶段拟提供的命令接口**。`train` 顺次训练教师、预热和两条适配分支。`evaluate` 加载匹配的快照，生成质量对照。`profile` 生成资源记录，`plot` 只读取 CSV。正式运行前先用单个种子联通各入口。
+以下为 DSA 的复现命令。`train` 顺次训练教师、预热和两条适配分支。`evaluate` 加载匹配的快照，生成质量对照。`profile` 生成资源记录，`plot` 只读取 CSV。若需保留仓库内的原始记录，按[项目报告](../README.md)示例指定独立输出目录。
 
 ```shell
 uv run python -m benchmarks.dsa verify --device cpu
